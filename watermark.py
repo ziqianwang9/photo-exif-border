@@ -171,6 +171,15 @@ def process_image(path, cfg):
         im = ImageOps.exif_transpose(im)
     except Exception:
         pass
+    # 摆正后像素方向已正确，必须把 EXIF 的 Orientation 归位为 1，
+    # 否则看图软件会按旧方向再转一次（竖图变横图）。
+    try:
+        exif_out = im.getexif()
+        if 274 in exif_out:
+            exif_out[274] = 1
+        info["_exif_bytes"] = exif_out.tobytes()
+    except Exception:
+        pass
     orig_mode = im.mode
     w, h = im.size
 
