@@ -159,7 +159,8 @@ def load_signature(path, max_h):
         return None
 
 
-def process_image(path, cfg):
+def render_image(path, cfg):
+    """渲染加边框后的整图，返回 (canvas, info)，不落盘（供预览复用）"""
     fields = cfg.get("fields", {})
     style = cfg.get("style", {})
     info = read_exif(path)
@@ -248,6 +249,12 @@ def process_image(path, cfg):
     if right_line:
         draw.text((w - pad, cy), right_line, font=font_sub, fill=sub_col, anchor="rm")
 
+    return canvas, info
+
+
+def process_image(path, cfg):
+    canvas, info = render_image(path, cfg)
+    style = cfg.get("style", {})
     # 输出
     suffix = style.get("suffix", "_wm")
     base, ext = os.path.splitext(path)
@@ -277,8 +284,21 @@ def collect_files(args):
 
 
 def main():
-    cfg = load_config()
     args = sys.argv[1:]
+    if "--settings" in args:
+        # 打开图形设置界面；打包成 exe 时把多余的黑窗口藏掉
+        try:
+            if getattr(sys, "frozen", False):
+                import ctypes
+                hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+                if hwnd:
+                    ctypes.windll.user32.ShowWindow(hwnd, 0)
+        except Exception:
+            pass
+        import settings_ui
+        settings_ui.open_settings(sys.modules[__name__])
+        return
+    cfg = load_config()
     if not args:
         args = [os.path.join(ROOT, "待处理照片")]
     files = collect_files(args)
