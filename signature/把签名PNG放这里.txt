@@ -1,0 +1,8 @@
+把你的签名做成透明底 PNG（如 sign.png），放进本文件夹，
+然后在 config.json 里把 "signature_png" 改成：
+
+    "signature_png": "signature/sign.png"
+
+留空 "" 则不显示签名。
+
+建议：透明底 PNG，高度 100~200 像素左右即可，程序会自动等比缩放适配白边。

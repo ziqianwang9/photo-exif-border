@@ -1,0 +1,291 @@
+# -*- coding: utf-8 -*-
+"""
+照片 EXIF 信息边框 —— 一键给照片底部加白边 + 签名 + 拍摄参数。
+
+- 读照片 EXIF（机型 / 焦段 / 光圈 / 快门 / ISO / 镜头 / 日期）
+- 底部拼白边，三段式排版：左侧签名 PNG / 中间参数行 / 右侧日期与地点
+- 所有字段可选，缺失字段自动隐藏（不留多余分隔符）
+- 保留原图 EXIF，原图不动，输出加 _wm 后缀
+- 依赖：Pillow（HPND 许可），字体：思源黑体（SIL OFL 许可）
+
+用法：
+    python watermark.py "照片1.jpg" "照片2.jpg" ...
+    python watermark.py "照片文件夹"
+    python watermark.py              # 不传参数则处理本脚本同目录的 待处理照片 文件夹
+"""
+
+import os
+import sys
+import json
+from fractions import Fraction
+from PIL import Image, ImageDraw, ImageFont, ExifTags
+
+# 打包成 exe 后，配置/字体/签名都放在 exe 所在目录，方便观众直接改
+if getattr(sys, "frozen", False):
+    ROOT = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    ROOT = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.path.join(ROOT, "config.json")
+FONTS_DIR = os.path.join(ROOT, "fonts")
+FONT_SANS = os.path.join(FONTS_DIR, "NotoSansSC-Regular.otf")
+FONT_SANS_MED = os.path.join(FONTS_DIR, "NotoSansSC-Medium.otf")
+FONT_SANS_BOLD = os.path.join(FONTS_DIR, "NotoSansSC-Bold.otf")
+FONT_SERIF = os.path.join(FONTS_DIR, "NotoSerifSC-VF.ttf")
+FONT_ALIASES = {
+    "sans": FONT_SANS,
+    "黑体": FONT_SANS,
+    "regular": FONT_SANS,
+    "medium": FONT_SANS_MED,
+    "bold": FONT_SANS_BOLD,
+    "serif": FONT_SERIF,
+    "宋体": FONT_SERIF,
+}
+
+
+def resolve_font(name, default=FONT_SANS):
+    """字体名 -> 路径；支持别名 sans/黑体、serif/宋体，或直接传文件名"""
+    if not name:
+        return default
+    if name in FONT_ALIASES:
+        return FONT_ALIASES[name]
+    p = os.path.join(FONTS_DIR, name)
+    return p if os.path.isfile(p) else default
+
+
+def load_config():
+    with open(CONFIG_PATH, "r", encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def fmt_shutter(v):
+    """曝光时间 -> 1/125s 或 1.5s"""
+    try:
+        s = float(v)
+        if s <= 0:
+            return ""
+        if s >= 1:
+            return f"{s:.1f}s".rstrip("0").rstrip(".") + "s" if s != int(s) else f"{int(s)}s"
+        frac = Fraction(s).limit_denominator(8000)
+        return f"1/{frac.denominator}s" if frac.numerator == 1 else f"{s:.3f}s"
+    except Exception:
+        return ""
+
+
+def fmt_aperture(v):
+    try:
+        return f"f/{float(v):g}"
+    except Exception:
+        return ""
+
+
+def fmt_focal(v):
+    try:
+        return f"{float(v):g}mm"
+    except Exception:
+        return ""
+
+
+def fmt_date(v):
+    """2026:11:11 11:59:24 -> 2026.11.11"""
+    if not v:
+        return ""
+    return str(v).split(" ")[0].replace(":", ".")
+
+
+def read_exif(path):
+    """返回标准化字段字典"""
+    out = {}
+    try:
+        im = Image.open(path)
+        ex = im.getexif()
+        if not ex:
+            return out
+        tags = ExifTags.TAGS
+        sub = {}
+        try:
+            sub = ex.get_ifd(ExifTags.IFD.Exif)
+        except Exception:
+            pass
+
+        def get(name):
+            for d in (sub, ex):
+                for k, v in d.items():
+                    if tags.get(k, k) == name:
+                        return v
+            return None
+
+        make = (get("Make") or "").strip()
+        model = (get("Model") or "").strip()
+        # 去掉机型里重复的厂商名（如 "SONY ZV-E10" -> "ZV-E10"）
+        if model and make and model.upper().startswith(make.upper()):
+            model = model[len(make):].strip()
+        out["camera"] = model or make
+        out["lens"] = (get("LensModel") or "").strip()
+        out["focal"] = fmt_focal(get("FocalLength"))
+        out["aperture"] = fmt_aperture(get("FNumber"))
+        out["shutter"] = fmt_shutter(get("ExposureTime"))
+        iso = get("ISOSpeedRatings") or get("PhotographicSensitivity")
+        out["iso"] = f"ISO {iso}" if iso else ""
+        out["date"] = fmt_date(get("DateTimeOriginal") or get("DateTime"))
+        # 原始 EXIF bytes，用于写回
+        try:
+            out["_exif_bytes"] = ex.tobytes()
+        except Exception:
+            out["_exif_bytes"] = None
+    except Exception:
+        pass
+    return out
+
+
+def hex_to_rgb(s):
+    s = s.lstrip("#")
+    return tuple(int(s[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def load_signature(path, max_h):
+    """加载签名 PNG，按高度等比缩放；返回 RGBA 或 None"""
+    if not path:
+        return None
+    full = path if os.path.isabs(path) else os.path.join(ROOT, path)
+    if not os.path.isfile(full):
+        return None
+    try:
+        sig = Image.open(full).convert("RGBA")
+        if sig.height > max_h:
+            ratio = max_h / sig.height
+            sig = sig.resize((max(1, int(sig.width * ratio)), max_h), Image.LANCZOS)
+        return sig
+    except Exception:
+        return None
+
+
+def process_image(path, cfg):
+    fields = cfg.get("fields", {})
+    style = cfg.get("style", {})
+    info = read_exif(path)
+
+    im = Image.open(path)
+    # 统一按 EXIF 方向摆正
+    try:
+        from PIL import ImageOps
+        im = ImageOps.exif_transpose(im)
+    except Exception:
+        pass
+    orig_mode = im.mode
+    w, h = im.size
+
+    border_ratio = float(style.get("border_ratio", 0.11))
+    bh = max(90, int(w * border_ratio))
+    pad = int(bh * 0.14)
+
+    bg = hex_to_rgb(style.get("bg_color", "#FFFFFF"))
+    text_col = hex_to_rgb(style.get("text_color", "#1A1A1A"))
+    sub_col = hex_to_rgb(style.get("sub_color", "#888888"))
+
+    canvas = Image.new("RGB", (w, h + bh), bg)
+    canvas.paste(im.convert("RGB"), (0, 0))
+    draw = ImageDraw.Draw(canvas)
+
+    fs = max(16, int(w * float(style.get("font_size_ratio", 0.018))))
+    font_main = ImageFont.truetype(resolve_font(style.get("font_main", "sans")), fs)
+    font_sub = ImageFont.truetype(resolve_font(style.get("font_sub", "sans")), max(12, int(fs * 0.72)))
+
+    # 参数行（智能缺项降级）
+    params = []
+    if fields.get("camera", True) and info.get("camera"):
+        params.append(info["camera"])
+    if fields.get("focal", True) and info.get("focal"):
+        params.append(info["focal"])
+    if fields.get("aperture", True) and info.get("aperture"):
+        params.append(info["aperture"])
+    if fields.get("shutter", True) and info.get("shutter"):
+        params.append(info["shutter"])
+    if fields.get("iso", True) and info.get("iso"):
+        params.append(info["iso"])
+    param_line = "   |   ".join(params)
+
+    # 右侧：日期 + 自定义地点
+    right_parts = []
+    if fields.get("date", True) and info.get("date"):
+        right_parts.append(info["date"])
+    loc = (fields.get("location") or "").strip()
+    if loc:
+        right_parts.append(loc)
+    right_line = "   ·   ".join(right_parts)
+
+    # 第二行：镜头型号（可选）
+    lens_line = info.get("lens", "") if fields.get("lens", False) else ""
+
+    # 签名 PNG
+    sig = load_signature(cfg.get("signature_png", ""), int(bh * 0.62))
+
+    cy = h + bh // 2  # 白边垂直中心
+
+    # 左侧签名
+    x = pad
+    if sig:
+        canvas.paste(sig, (x, cy - sig.height // 2), sig)
+        x += sig.width + int(pad * 1.2)
+
+    # 中间参数行（主）+ 镜头（副）
+    if param_line:
+        if lens_line:
+            draw.text((x, cy - fs * 0.72), param_line, font=font_main, fill=text_col, anchor="lm")
+            draw.text((x, cy + fs * 0.55), lens_line, font=font_sub, fill=sub_col, anchor="lm")
+        else:
+            draw.text((x, cy), param_line, font=font_main, fill=text_col, anchor="lm")
+
+    # 右侧日期/地点
+    if right_line:
+        draw.text((w - pad, cy), right_line, font=font_sub, fill=sub_col, anchor="rm")
+
+    # 输出
+    suffix = style.get("suffix", "_wm")
+    base, ext = os.path.splitext(path)
+    out = base + suffix + (ext if ext.lower() in (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff") else ".jpg")
+    save_kwargs = {"quality": 95, "subsampling": 0}
+    if info.get("_exif_bytes"):
+        save_kwargs["exif"] = info["_exif_bytes"]
+    if out.lower().endswith(".png"):
+        save_kwargs.pop("quality", None)
+        save_kwargs.pop("subsampling", None)
+        if info.get("_exif_bytes"):
+            save_kwargs["pnginfo"] = None  # PNG 不写 EXIF，避免报错
+    canvas.save(out, **save_kwargs)
+    return out
+
+
+def collect_files(args):
+    files = []
+    for a in args:
+        if os.path.isdir(a):
+            for fn in sorted(os.listdir(a)):
+                if fn.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff")) and not fn.endswith("_wm.jpg"):
+                    files.append(os.path.join(a, fn))
+        elif os.path.isfile(a):
+            files.append(a)
+    return files
+
+
+def main():
+    cfg = load_config()
+    args = sys.argv[1:]
+    if not args:
+        args = [os.path.join(ROOT, "待处理照片")]
+    files = collect_files(args)
+    if not files:
+        print("没有找到照片。把照片拖到本脚本上，或放进「待处理照片」文件夹。")
+        return
+    ok = 0
+    for f in files:
+        try:
+            out = process_image(f, cfg)
+            print(f"OK  {os.path.basename(f)} -> {os.path.basename(out)}")
+            ok += 1
+        except Exception as e:
+            print(f"FAIL {os.path.basename(f)}: {e}")
+    print(f"完成 {ok}/{len(files)}")
+
+
+if __name__ == "__main__":
+    main()

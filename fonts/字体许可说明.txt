@@ -1,0 +1,18 @@
+本目录字体均采用 SIL Open Font License 1.1 (OFL-1.1) 开源字体许可：
+
+- NotoSansSC-Regular.otf / NotoSansSC-Medium.otf / NotoSansSC-Bold.otf
+  （思源黑体 / Source Han Sans / Noto Sans CJK，Adobe & Google）
+- NotoSerifSC-VF.ttf
+  （思源宋体 / Source Han Serif / Noto Serif CJK，Adobe & Google）
+
+OFL 1.1 允许的用途：
+  ✓ 免费商用
+  ✓ 嵌入、打包进软件随工具一起分发
+  ✓ 修改、衍生（衍生字体需换名称）
+
+限制：
+  ✗ 不得单独出售字体文件本身
+  ✗ 分发时需保留本许可说明与字体版权声明
+
+完整许可文本：https://openfontlicense.org/open-font-license-official-text/
+上游项目：https://github.com/notofonts/noto-cjk
