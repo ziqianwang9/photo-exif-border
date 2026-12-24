@@ -192,9 +192,20 @@ def render_image(path, cfg):
     text_col = hex_to_rgb(style.get("text_color", "#1A1A1A"))
     sub_col = hex_to_rgb(style.get("sub_color", "#888888"))
 
-    canvas = Image.new("RGB", (w, h + bh), bg)
-    canvas.paste(im.convert("RGB"), (0, 0))
-    draw = ImageDraw.Draw(canvas)
+    # 白边位置：
+    #   extend  = 向下扩展画布，输出尺寸变高（默认）
+    #   overlay = 白边直接覆盖照片底部，输出分辨率/比例与原图完全一致
+    border_mode = str(style.get("border_mode", "extend")).lower()
+    if border_mode == "overlay":
+        canvas = im.convert("RGB").copy()
+        draw = ImageDraw.Draw(canvas)
+        draw.rectangle((0, h - bh, w, h), fill=bg)
+        cy = h - bh // 2
+    else:
+        canvas = Image.new("RGB", (w, h + bh), bg)
+        canvas.paste(im.convert("RGB"), (0, 0))
+        draw = ImageDraw.Draw(canvas)
+        cy = h + bh // 2
 
     fs = max(16, int(w * float(style.get("font_size_ratio", 0.018))))
     font_main = ImageFont.truetype(resolve_font(style.get("font_main", "sans")), fs)
@@ -228,8 +239,6 @@ def render_image(path, cfg):
 
     # 签名 PNG
     sig = load_signature(cfg.get("signature_png", ""), int(bh * 0.62))
-
-    cy = h + bh // 2  # 白边垂直中心
 
     # 左侧签名
     x = pad

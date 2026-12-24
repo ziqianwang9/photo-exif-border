@@ -128,6 +128,22 @@ def open_settings(wm):
         sw.pack(side="left", padx=(0, 8))
         cv.trace_add("write", lambda *a, var=cv, swatch=sw: swatch.config(bg=var.get()))
 
+    bm_row = ttk.Frame(st_frame); bm_row.pack(fill="x", padx=6, pady=4)
+    ttk.Label(bm_row, text="白边位置：").pack(side="left")
+    BM_CHOICES = [
+        ("加在底部下方 · 整图变高（默认）", "extend"),
+        ("覆盖照片底部 · 输出分辨率/比例不变", "overlay"),
+    ]
+    def bm_label(val):
+        for lab, v in BM_CHOICES:
+            if v == val:
+                return lab
+        return BM_CHOICES[0][0]
+    bm_var = tk.StringVar(value=bm_label(style.get("border_mode", "extend")))
+    ttk.Combobox(bm_row, textvariable=bm_var, values=[x[0] for x in BM_CHOICES],
+                 state="readonly", width=34).pack(side="left")
+    ttk.Label(bm_row, text="（上传需固定比例/分辨率时选「覆盖」）", foreground="#888").pack(side="left", padx=6)
+
     r4 = ttk.Frame(st_frame); r4.pack(fill="x", padx=6, pady=4)
     ttk.Label(r4, text="输出后缀：").pack(side="left")
     suf_var = tk.StringVar(value=style.get("suffix", "_wm"))
@@ -137,6 +153,7 @@ def open_settings(wm):
     def collect():
         fm = next(v for lab, v in FONT_CHOICES if lab == fm_var.get())
         fs = next(v for lab, v in FONT_CHOICES if lab == fs_var.get())
+        bm = next(v for lab, v in BM_CHOICES if lab == bm_var.get())
         return {
             "signature_png": sig_var.get().strip(),
             "fields": {
@@ -146,6 +163,7 @@ def open_settings(wm):
             "style": {
                 "font_main": fm, "font_sub": fs,
                 "border_ratio": round(float(br_var.get()), 4),
+                "border_mode": bm,
                 "bg_color": col_vars["bg_color"].get().strip() or "#FFFFFF",
                 "text_color": col_vars["text_color"].get().strip() or "#1A1A1A",
                 "sub_color": col_vars["sub_color"].get().strip() or "#888888",
@@ -185,6 +203,7 @@ def open_settings(wm):
         fs_var.set(font_label("sans"))
         br_var.set(0.11); br_lbl.config(text="11.0%")
         fr_var.set(0.018); fr_lbl.config(text="1.80%")
+        bm_var.set(bm_label("extend"))
         col_vars["bg_color"].set("#FFFFFF")
         col_vars["text_color"].set("#1A1A1A")
         col_vars["sub_color"].set("#888888")
