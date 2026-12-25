@@ -21,6 +21,7 @@ FIELD_LABELS = [
     ("shutter", "快门"),
     ("iso", "ISO"),
     ("date", "日期"),
+    ("filter", "滤镜名"),
 ]
 
 
@@ -60,7 +61,7 @@ def open_settings(wm):
     ttk.Button(sig_frame, text="清除", command=lambda: sig_var.set("")).pack(side="left", padx=2)
 
     # ---------- 显示字段 ----------
-    fld_frame = ttk.LabelFrame(root, text="要显示的字段（可多选，照片没有的自动隐藏）")
+    fld_frame = ttk.LabelFrame(root, text="要显示的字段（可多选，照片没有的自动隐藏；滤镜名来自 Nolan 插件 filter_log.csv）")
     fld_frame.pack(fill="x", padx=12, pady=6)
     fvars = {}
     row = ttk.Frame(fld_frame)

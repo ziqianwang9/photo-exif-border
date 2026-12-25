@@ -1,6 +1,6 @@
 # 照片 EXIF 信息边框（Windows）
 
-> **v1.3**（2026-12-24）：新增**白边位置**选项——`extend` 向下加高画布（默认）/ `overlay` 白边覆盖照片底部、**输出分辨率与比例与原图完全一致**（适合上传需固定比例/分辨率的平台）。另有图形设置界面（`打开设置.bat`）。给照片一键加底部白边 + 签名 PNG + 相机参数 / 日期 / 自定义地点。免装 Python、右键即用、只处理你选中的照片、不上传网络。
+> **v1.4**（2026-12-25）：新增**滤镜名**字段——自动从 Nolan ZVE10-Plugin 的滤镜日志（`filter_log.csv` / 备份根目录 `_滤镜日志.csv`）按文件名匹配照片用的滤镜名（如胶片名），显示在副行（与镜头名并列）；没有记录自动隐藏。白边位置（`extend` 向下加高 / `overlay` 覆盖底部、输出分辨率比例不变）与图形设置界面（`打开设置.bat`）保留。给照片一键加底部白边 + 签名 PNG + 相机参数 / 日期 / 自定义地点。免装 Python、右键即用、只处理你选中的照片、不上传网络。
 
 选中照片 → 右键 → **「照片加信息边框」**，即在照片下方拼一条白边，把你的签名和拍摄信息排上去。原图不动，成片在原目录、文件名加 `_wm` 后缀。
 
@@ -30,9 +30,10 @@
 ```json
 {
   "signature_png": "signature/sign.png",
+  "filter_log": "",
   "fields": {
     "camera": true, "lens": false, "focal": true, "aperture": true,
-    "shutter": true, "iso": true, "date": true, "location": "杭州 · 西湖"
+    "shutter": true, "iso": true, "date": true, "filter": true, "location": "杭州 · 西湖"
   },
   "style": {
     "font_main": "medium", "font_sub": "sans",
@@ -45,6 +46,8 @@
 ```
 - `signature_png`：透明底签名 PNG 路径，放 `signature/` 文件夹；留空 `""` 则不显示。
 - `fields`：每项 true/false 开关；`location` 填自定义地点文字，留空则不显示。
+- **滤镜名（`fields.filter`）**：读取 Nolan ZVE10-Plugin 的滤镜记录（SD 卡 `ZVP/filter_log.csv`，或相机备份工具合并到备份根目录的 `_滤镜日志.csv`），按文件名匹配 `look_name` 滤镜名，显示在副行（与镜头名并列）；原厂 STOCK（无滤镜）或查不到记录时自动隐藏。
+  - 自动查找顺序：`filter_log` 配置路径（可留空）→ 照片同目录 `filter_log.csv` / `_滤镜日志.csv` / `ZVP/filter_log.csv` → 逐级上级目录（最多 4 层，可命中备份根目录 `_滤镜日志.csv`）→ 工具目录。也可在 `config.json` 用 `"filter_log": "D:/.../filter_log.csv"` 手动指定。
 - **智能缺项降级**：照片没有某项 EXIF（或对应字段关掉）时自动隐藏，不留空档和多余分隔符。
 - `style.font_main` / `font_sub`：可选 `sans`（黑体常规）/ `medium`（黑体中等）/ `bold`（黑体粗）/ `serif`（宋体）。
 - `border_ratio`：白边高度占图片宽度的比例；`font_size_ratio`：字号比例；`suffix`：输出后缀。

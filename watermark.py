@@ -92,6 +92,86 @@ def fmt_date(v):
     return str(v).split(" ")[0].replace(":", ".")
 
 
+# ---------------------------------------------------------------- 滤镜名（Nolan 插件 filter_log）
+# Nolan ZVE10-Plugin 的「滤镜记录」模块默认会把每张照片用的滤镜写到 SD 卡：
+#   ZVP/filter_log.csv（UTF-8 CSV）：file,path,slot,short_name,look_name,strength_pct,...
+# slot=0 表示原厂 STOCK（没用滤镜）；look_name 是滤镜名（如胶片名）。
+# 相机备份工具导入时会把它合并到备份根目录的 _滤镜日志.csv。
+_FILTER_CACHE = {}
+
+
+def _read_filter_csv(path):
+    """读一个 filter_log.csv / _滤镜日志.csv，返回 {文件名小写: 滤镜名}（无滤镜记空串）"""
+    key = os.path.normcase(os.path.abspath(path))
+    try:
+        st = os.stat(path)
+        ck = (st.st_mtime_ns, st.st_size)
+        if key in _FILTER_CACHE and _FILTER_CACHE[key][0] == ck:
+            return _FILTER_CACHE[key][1]
+    except Exception:
+        return {}
+    out = {}
+    try:
+        import csv
+        with open(path, "r", encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                fname = (row.get("file") or "").strip().lower()
+                if not fname:
+                    p = (row.get("path") or "").replace("\\", "/")
+                    fname = p.rsplit("/", 1)[-1].strip().lower()
+                if not fname:
+                    continue
+                try:
+                    slot = int((row.get("slot") or "0").strip() or 0)
+                except Exception:
+                    slot = 0
+                name = (row.get("look_name") or "").strip() or (row.get("short_name") or "").strip()
+                if slot <= 0 or not name or name.lower() == "stock":
+                    out[fname] = ""
+                else:
+                    out[fname] = name
+    except Exception:
+        pass
+    _FILTER_CACHE[key] = ((st.st_mtime_ns, st.st_size), out)
+    return out
+
+
+def lookup_filter_name(photo_path, cfg=None):
+    """按文件名从滤镜日志里查滤镜名；查不到/原厂无滤镜返回空串"""
+    cfg = cfg or {}
+    base = os.path.basename(photo_path).lower()
+    cands = []
+    fl = (cfg.get("filter_log") or "").strip()
+    if fl:
+        cands.append(fl if os.path.isabs(fl) else os.path.join(ROOT, fl))
+    # 照片同目录 → 逐级上级目录（最多 4 层，可命中备份根目录 _滤镜日志.csv）→ 工具目录
+    cur = os.path.dirname(os.path.abspath(photo_path))
+    for _ in range(5):
+        cands.append(os.path.join(cur, "filter_log.csv"))
+        cands.append(os.path.join(cur, "_滤镜日志.csv"))
+        cands.append(os.path.join(cur, "ZVP", "filter_log.csv"))
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    cands.append(os.path.join(ROOT, "filter_log.csv"))
+    cands.append(os.path.join(ROOT, "_滤镜日志.csv"))
+
+    seen = set()
+    files = []
+    for c in cands:
+        k = os.path.normcase(os.path.abspath(c))
+        if k in seen:
+            continue
+        if os.path.isfile(c):
+            seen.add(k)
+            files.append(c)
+    merged = {}
+    for f in reversed(files):      # 越靠前优先级越高，最后写入覆盖
+        merged.update(_read_filter_csv(f))
+    return merged.get(base, "")
+
+
 def read_exif(path):
     """返回标准化字段字典"""
     out = {}
@@ -164,6 +244,8 @@ def render_image(path, cfg):
     fields = cfg.get("fields", {})
     style = cfg.get("style", {})
     info = read_exif(path)
+    # 滤镜名（来自 Nolan 插件 filter_log.csv / 备份根 _滤镜日志.csv；没有记录自动隐藏）
+    info["filter"] = lookup_filter_name(path, cfg)
 
     im = Image.open(path)
     # 统一按 EXIF 方向摆正
@@ -234,8 +316,10 @@ def render_image(path, cfg):
         right_parts.append(loc)
     right_line = "   ·   ".join(right_parts)
 
-    # 第二行：镜头型号（可选）
+    # 第二行：镜头型号（可选）+ 滤镜名（可选，来自 Nolan 插件滤镜日志）
     lens_line = info.get("lens", "") if fields.get("lens", False) else ""
+    filter_line = info.get("filter", "") if fields.get("filter", True) else ""
+    sub_line = "   ·   ".join([x for x in (lens_line, filter_line) if x])
 
     # 签名 PNG
     sig = load_signature(cfg.get("signature_png", ""), int(bh * 0.62))
@@ -246,11 +330,11 @@ def render_image(path, cfg):
         canvas.paste(sig, (x, cy - sig.height // 2), sig)
         x += sig.width + int(pad * 1.2)
 
-    # 中间参数行（主）+ 镜头（副）
+    # 中间参数行（主）+ 镜头/滤镜（副）
     if param_line:
-        if lens_line:
+        if sub_line:
             draw.text((x, cy - fs * 0.72), param_line, font=font_main, fill=text_col, anchor="lm")
-            draw.text((x, cy + fs * 0.55), lens_line, font=font_sub, fill=sub_col, anchor="lm")
+            draw.text((x, cy + fs * 0.55), sub_line, font=font_sub, fill=sub_col, anchor="lm")
         else:
             draw.text((x, cy), param_line, font=font_main, fill=text_col, anchor="lm")
 

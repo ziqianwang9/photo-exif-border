@@ -1,5 +1,6 @@
 {
   "signature_png": "",
+  "filter_log": "",
   "fields": {
     "camera": true,
     "lens": false,
@@ -8,6 +9,7 @@
     "shutter": true,
     "iso": true,
     "date": true,
+    "filter": true,
     "location": ""
   },
   "style": {
