@@ -1,0 +1,19 @@
+﻿{
+  "name": "照片水印",
+  "repo": "photo-exif-border",
+  "gitee": "princess-qian/photo-exif-border",
+  "github": "ziqianwang9/photo-exif-border",
+  "restart": "",
+  "keep": [
+    "config.json",
+    "signature",
+    "fonts",
+    "sample",
+    "待处理照片",
+    "dist"
+  ],
+  "stopProcess": [
+    "照片加水印"
+  ],
+  "stopCommandLine": []
+}
