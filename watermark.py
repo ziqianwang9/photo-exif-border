@@ -275,10 +275,15 @@ def render_image(path, cfg):
     sub_col = hex_to_rgb(style.get("sub_color", "#888888"))
 
     # 白边位置：
-    #   extend  = 向下扩展画布，输出尺寸变高（默认）
+    #   extend  = 向下扩展画布，输出尺寸变高
     #   overlay = 白边直接覆盖照片底部，输出分辨率/比例与原图完全一致
+    #   none    = 不画白边，文字直接印在照片上（可选黑字 / 白字，带 1px 反色细描边保可读）
     border_mode = str(style.get("border_mode", "extend")).lower()
-    if border_mode == "overlay":
+    if border_mode == "none":
+        canvas = im.convert("RGB").copy()
+        draw = ImageDraw.Draw(canvas)
+        cy = h - bh // 2
+    elif border_mode == "overlay":
         canvas = im.convert("RGB").copy()
         draw = ImageDraw.Draw(canvas)
         draw.rectangle((0, h - bh, w, h), fill=bg)
@@ -288,6 +293,15 @@ def render_image(path, cfg):
         canvas.paste(im.convert("RGB"), (0, 0))
         draw = ImageDraw.Draw(canvas)
         cy = h + bh // 2
+
+    def put_text(xy, txt, fnt, fill, anchor):
+        """直接印字模式下给文字加 2px 反色细描边，避免亮背景白字 / 暗背景黑字看不清。"""
+        if border_mode == "none":
+            outline = (24, 24, 24) if sum(fill) > 384 else (245, 245, 245)
+            draw.text(xy, txt, font=fnt, fill=fill, anchor=anchor,
+                      stroke_width=2, stroke_fill=outline)
+        else:
+            draw.text(xy, txt, font=fnt, fill=fill, anchor=anchor)
 
     fs = max(16, int(w * float(style.get("font_size_ratio", 0.018))))
     font_main = ImageFont.truetype(resolve_font(style.get("font_main", "sans")), fs)
@@ -333,14 +347,14 @@ def render_image(path, cfg):
     # 中间参数行（主）+ 镜头/滤镜（副）
     if param_line:
         if sub_line:
-            draw.text((x, cy - fs * 0.72), param_line, font=font_main, fill=text_col, anchor="lm")
-            draw.text((x, cy + fs * 0.55), sub_line, font=font_sub, fill=sub_col, anchor="lm")
+            put_text((x, cy - fs * 0.72), param_line, font_main, text_col, "lm")
+            put_text((x, cy + fs * 0.55), sub_line, font_sub, sub_col, "lm")
         else:
-            draw.text((x, cy), param_line, font=font_main, fill=text_col, anchor="lm")
+            put_text((x, cy), param_line, font_main, text_col, "lm")
 
     # 右侧日期/地点
     if right_line:
-        draw.text((w - pad, cy), right_line, font=font_sub, fill=sub_col, anchor="rm")
+        put_text((w - pad, cy), right_line, font_sub, sub_col, "rm")
 
     return canvas, info
 

@@ -134,6 +134,7 @@ def open_settings(wm):
     BM_CHOICES = [
         ("加在底部下方 · 整图变高（默认）", "extend"),
         ("覆盖照片底部 · 输出分辨率/比例不变", "overlay"),
+        ("直接印在照片上 · 无白边（可选黑/白字）", "none"),
     ]
     def bm_label(val):
         for lab, v in BM_CHOICES:
@@ -142,8 +143,24 @@ def open_settings(wm):
         return BM_CHOICES[0][0]
     bm_var = tk.StringVar(value=bm_label(style.get("border_mode", "extend")))
     ttk.Combobox(bm_row, textvariable=bm_var, values=[x[0] for x in BM_CHOICES],
-                 state="readonly", width=34).pack(side="left")
-    ttk.Label(bm_row, text="（上传需固定比例/分辨率时选「覆盖」）", foreground="#888").pack(side="left", padx=6)
+                 state="readonly", width=38).pack(side="left")
+    ttk.Label(bm_row, text="（要固定比例选「覆盖」或「直接印」）", foreground="#888").pack(side="left", padx=6)
+
+    tc_row = ttk.Frame(st_frame); tc_row.pack(fill="x", padx=6, pady=2)
+    ttk.Label(tc_row, text="直接印字 · 文字颜色：").pack(side="left")
+    tc_var = tk.StringVar(value="white" if str(style.get("text_color", "")).strip().upper() in ("#FFFFFF", "#FFF") else "black")
+    def set_text_theme(theme):
+        if theme == "white":
+            col_vars["text_color"].set("#FFFFFF")
+            col_vars["sub_color"].set("#E8E8E8")
+        else:
+            col_vars["text_color"].set("#1A1A1A")
+            col_vars["sub_color"].set("#555555")
+    ttk.Radiobutton(tc_row, text="黑色字", variable=tc_var, value="black",
+                    command=lambda: set_text_theme("black")).pack(side="left")
+    ttk.Radiobutton(tc_row, text="白色字", variable=tc_var, value="white",
+                    command=lambda: set_text_theme("white")).pack(side="left", padx=8)
+    ttk.Label(tc_row, text="（也可在上方手动改颜色）", foreground="#888").pack(side="left", padx=4)
 
     r4 = ttk.Frame(st_frame); r4.pack(fill="x", padx=6, pady=4)
     ttk.Label(r4, text="输出后缀：").pack(side="left")
@@ -205,6 +222,7 @@ def open_settings(wm):
         br_var.set(0.11); br_lbl.config(text="11.0%")
         fr_var.set(0.018); fr_lbl.config(text="1.80%")
         bm_var.set(bm_label("extend"))
+        tc_var.set("black")
         col_vars["bg_color"].set("#FFFFFF")
         col_vars["text_color"].set("#1A1A1A")
         col_vars["sub_color"].set("#888888")
