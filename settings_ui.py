@@ -129,22 +129,53 @@ def open_settings(wm):
         sw.pack(side="left", padx=(0, 8))
         cv.trace_add("write", lambda *a, var=cv, swatch=sw: swatch.config(bg=var.get()))
 
-    bm_row = ttk.Frame(st_frame); bm_row.pack(fill="x", padx=6, pady=4)
-    ttk.Label(bm_row, text="白边位置：").pack(side="left")
-    BM_CHOICES = [
-        ("加在底部下方 · 整图变高（默认）", "extend"),
-        ("覆盖照片底部 · 输出分辨率/比例不变", "overlay"),
-        ("直接印在照片上 · 无白边（可选黑/白字）", "none"),
+    PRESET_CHOICES = [
+        ("底部白边三段式（经典）", "classic"),
+        ("右下角叠印", "corner"),
+        ("极简细线角标", "minimal"),
+        ("胶片边框", "film"),
+        ("竖排印章 + 参数", "seal"),
+        ("单行纯参数", "single"),
     ]
-    def bm_label(val):
-        for lab, v in BM_CHOICES:
+    POS_CHOICES = [
+        ("右下角", "br"), ("左下角", "bl"), ("右上角", "tr"), ("左上角", "tl"),
+    ]
+    BM_CHOICES = [
+        ("加在底部下方 · 整图变高", "extend"),
+        ("覆盖照片底部 · 分辨率不变", "overlay"),
+    ]
+    def choice_label(choices, val, default=None):
+        for lab, v in choices:
             if v == val:
                 return lab
-        return BM_CHOICES[0][0]
-    bm_var = tk.StringVar(value=bm_label(style.get("border_mode", "extend")))
-    ttk.Combobox(bm_row, textvariable=bm_var, values=[x[0] for x in BM_CHOICES],
-                 state="readonly", width=38).pack(side="left")
-    ttk.Label(bm_row, text="（要固定比例选「覆盖」或「直接印」）", foreground="#888").pack(side="left", padx=6)
+        return default or choices[0][0]
+    def choice_value(choices, lab):
+        return next(v for l, v in choices if l == lab)
+
+    preset_val = str(style.get("preset", "corner" if str(style.get("border_mode", "")).lower() == "none" else "classic"))
+    preset_var = tk.StringVar(value=choice_label(PRESET_CHOICES, preset_val))
+    pos_var = tk.StringVar(value=choice_label(POS_CHOICES, style.get("position", "br")))
+    bm_var = tk.StringVar(value=choice_label(BM_CHOICES, style.get("border_mode", "extend")))
+
+    pr_row = ttk.Frame(st_frame); pr_row.pack(fill="x", padx=6, pady=4)
+    ttk.Label(pr_row, text="水印样式：").pack(side="left")
+    pr_combo = ttk.Combobox(pr_row, textvariable=preset_var, values=[x[0] for x in PRESET_CHOICES],
+                            state="readonly", width=26)
+    pr_combo.pack(side="left")
+    ttk.Label(pr_row, text="（除经典外均不砍画质、不压尺寸）", foreground="#888").pack(side="left", padx=6)
+
+    bm_row = ttk.Frame(st_frame); bm_row.pack(fill="x", padx=6, pady=2)
+    ttk.Label(bm_row, text="白边方式（仅经典）：").pack(side="left")
+    bm_combo = ttk.Combobox(bm_row, textvariable=bm_var, values=[x[0] for x in BM_CHOICES],
+                            state="readonly", width=28)
+    bm_combo.pack(side="left")
+
+    pos_row = ttk.Frame(st_frame); pos_row.pack(fill="x", padx=6, pady=2)
+    ttk.Label(pos_row, text="水印位置（直接印类）：").pack(side="left")
+    pos_combo = ttk.Combobox(pos_row, textvariable=pos_var, values=[x[0] for x in POS_CHOICES],
+                             state="readonly", width=12)
+    pos_combo.pack(side="left")
+    ttk.Label(pos_row, text="（胶片边框固定左下参数 / 右上帧号）", foreground="#888").pack(side="left", padx=6)
 
     tc_row = ttk.Frame(st_frame); tc_row.pack(fill="x", padx=6, pady=2)
     ttk.Label(tc_row, text="直接印字 · 文字颜色：").pack(side="left")
@@ -156,11 +187,21 @@ def open_settings(wm):
         else:
             col_vars["text_color"].set("#1A1A1A")
             col_vars["sub_color"].set("#555555")
-    ttk.Radiobutton(tc_row, text="黑色字", variable=tc_var, value="black",
-                    command=lambda: set_text_theme("black")).pack(side="left")
-    ttk.Radiobutton(tc_row, text="白色字", variable=tc_var, value="white",
-                    command=lambda: set_text_theme("white")).pack(side="left", padx=8)
+    rb_black = ttk.Radiobutton(tc_row, text="黑色字", variable=tc_var, value="black",
+                               command=lambda: set_text_theme("black"))
+    rb_white = ttk.Radiobutton(tc_row, text="白色字", variable=tc_var, value="white",
+                               command=lambda: set_text_theme("white"))
+    rb_black.pack(side="left"); rb_white.pack(side="left", padx=8)
     ttk.Label(tc_row, text="（也可在上方手动改颜色）", foreground="#888").pack(side="left", padx=4)
+
+    def update_style_controls():
+        is_classic = choice_value(PRESET_CHOICES, preset_var.get()) == "classic"
+        bm_combo.configure(state="readonly" if is_classic else "disabled")
+        st = "disabled" if is_classic else "normal"
+        pos_combo.configure(state="readonly" if is_classic else "disabled")
+        rb_black.configure(state=st); rb_white.configure(state=st)
+    pr_combo.bind("<<ComboboxSelected>>", lambda _e: update_style_controls())
+    update_style_controls()
 
     r4 = ttk.Frame(st_frame); r4.pack(fill="x", padx=6, pady=4)
     ttk.Label(r4, text="输出后缀：").pack(side="left")
@@ -171,7 +212,8 @@ def open_settings(wm):
     def collect():
         fm = next(v for lab, v in FONT_CHOICES if lab == fm_var.get())
         fs = next(v for lab, v in FONT_CHOICES if lab == fs_var.get())
-        bm = next(v for lab, v in BM_CHOICES if lab == bm_var.get())
+        preset = choice_value(PRESET_CHOICES, preset_var.get())
+        bm = choice_value(BM_CHOICES, bm_var.get()) if preset == "classic" else "none"
         return {
             "signature_png": sig_var.get().strip(),
             "fields": {
@@ -179,6 +221,8 @@ def open_settings(wm):
                 "location": loc_var.get().strip(),
             },
             "style": {
+                "preset": preset,
+                "position": choice_value(POS_CHOICES, pos_var.get()),
                 "font_main": fm, "font_sub": fs,
                 "border_ratio": round(float(br_var.get()), 4),
                 "border_mode": bm,
@@ -221,12 +265,15 @@ def open_settings(wm):
         fs_var.set(font_label("sans"))
         br_var.set(0.11); br_lbl.config(text="11.0%")
         fr_var.set(0.018); fr_lbl.config(text="1.80%")
-        bm_var.set(bm_label("extend"))
+        preset_var.set(choice_label(PRESET_CHOICES, "classic"))
+        pos_var.set(choice_label(POS_CHOICES, "br"))
+        bm_var.set(choice_label(BM_CHOICES, "extend"))
         tc_var.set("black")
         col_vars["bg_color"].set("#FFFFFF")
         col_vars["text_color"].set("#1A1A1A")
         col_vars["sub_color"].set("#888888")
         suf_var.set("_wm")
+        update_style_controls()
 
     # ---------- 底部按钮 ----------
     btns = ttk.Frame(root)

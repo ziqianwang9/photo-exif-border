@@ -17,7 +17,9 @@
 import os
 import sys
 import json
+import re
 from fractions import Fraction
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ExifTags
 
 # 打包成 exe 后，配置/字体/签名都放在 exe 所在目录，方便观众直接改
@@ -239,8 +241,12 @@ def load_signature(path, max_h):
         return None
 
 
+PRESETS = ("classic", "corner", "minimal", "film", "seal", "single")
+POSITIONS = ("br", "bl", "tr", "tl")
+
+
 def render_image(path, cfg):
-    """渲染加边框后的整图，返回 (canvas, info)，不落盘（供预览复用）"""
+    """渲染水印后的整图，返回 (canvas, info)，不落盘（供预览复用）。"""
     fields = cfg.get("fields", {})
     style = cfg.get("style", {})
     info = read_exif(path)
@@ -248,14 +254,12 @@ def render_image(path, cfg):
     info["filter"] = lookup_filter_name(path, cfg)
 
     im = Image.open(path)
-    # 统一按 EXIF 方向摆正
     try:
         from PIL import ImageOps
         im = ImageOps.exif_transpose(im)
     except Exception:
         pass
-    # 摆正后像素方向已正确，必须把 EXIF 的 Orientation 归位为 1，
-    # 否则看图软件会按旧方向再转一次（竖图变横图）。
+    # 摆正后把 Orientation 归 1，避免看图软件二次旋转
     try:
         exif_out = im.getexif()
         if 274 in exif_out:
@@ -263,45 +267,22 @@ def render_image(path, cfg):
         info["_exif_bytes"] = exif_out.tobytes()
     except Exception:
         pass
-    orig_mode = im.mode
+    im = im.convert("RGB")
     w, h = im.size
 
     border_ratio = float(style.get("border_ratio", 0.11))
     bh = max(90, int(w * border_ratio))
     pad = int(bh * 0.14)
-
     bg = hex_to_rgb(style.get("bg_color", "#FFFFFF"))
     text_col = hex_to_rgb(style.get("text_color", "#1A1A1A"))
     sub_col = hex_to_rgb(style.get("sub_color", "#888888"))
-
-    # 白边位置：
-    #   extend  = 向下扩展画布，输出尺寸变高
-    #   overlay = 白边直接覆盖照片底部，输出分辨率/比例与原图完全一致
-    #   none    = 不画白边，文字直接印在照片上（可选黑字 / 白字，带 1px 反色细描边保可读）
     border_mode = str(style.get("border_mode", "extend")).lower()
-    if border_mode == "none":
-        canvas = im.convert("RGB").copy()
-        draw = ImageDraw.Draw(canvas)
-        cy = h - bh // 2
-    elif border_mode == "overlay":
-        canvas = im.convert("RGB").copy()
-        draw = ImageDraw.Draw(canvas)
-        draw.rectangle((0, h - bh, w, h), fill=bg)
-        cy = h - bh // 2
-    else:
-        canvas = Image.new("RGB", (w, h + bh), bg)
-        canvas.paste(im.convert("RGB"), (0, 0))
-        draw = ImageDraw.Draw(canvas)
-        cy = h + bh // 2
-
-    def put_text(xy, txt, fnt, fill, anchor):
-        """直接印字模式下给文字加 2px 反色细描边，避免亮背景白字 / 暗背景黑字看不清。"""
-        if border_mode == "none":
-            outline = (24, 24, 24) if sum(fill) > 384 else (245, 245, 245)
-            draw.text(xy, txt, font=fnt, fill=fill, anchor=anchor,
-                      stroke_width=2, stroke_fill=outline)
-        else:
-            draw.text(xy, txt, font=fnt, fill=fill, anchor=anchor)
+    preset = str(style.get("preset", "")).lower()
+    if preset not in PRESETS:
+        preset = "corner" if border_mode == "none" else "classic"
+    position = str(style.get("position", "br")).lower()
+    if position not in POSITIONS:
+        position = "br"
 
     fs = max(16, int(w * float(style.get("font_size_ratio", 0.018))))
     font_main = ImageFont.truetype(resolve_font(style.get("font_main", "sans")), fs)
@@ -321,7 +302,6 @@ def render_image(path, cfg):
         params.append(info["iso"])
     param_line = "   |   ".join(params)
 
-    # 右侧：日期 + 自定义地点
     right_parts = []
     if fields.get("date", True) and info.get("date"):
         right_parts.append(info["date"])
@@ -330,31 +310,138 @@ def render_image(path, cfg):
         right_parts.append(loc)
     right_line = "   ·   ".join(right_parts)
 
-    # 第二行：镜头型号（可选）+ 滤镜名（可选，来自 Nolan 插件滤镜日志）
     lens_line = info.get("lens", "") if fields.get("lens", False) else ""
     filter_line = info.get("filter", "") if fields.get("filter", True) else ""
     sub_line = "   ·   ".join([x for x in (lens_line, filter_line) if x])
 
-    # 签名 PNG
     sig = load_signature(cfg.get("signature_png", ""), int(bh * 0.62))
 
-    # 左侧签名
-    x = pad
-    if sig:
-        canvas.paste(sig, (x, cy - sig.height // 2), sig)
-        x += sig.width + int(pad * 1.2)
-
-    # 中间参数行（主）+ 镜头/滤镜（副）
-    if param_line:
-        if sub_line:
-            put_text((x, cy - fs * 0.72), param_line, font_main, text_col, "lm")
-            put_text((x, cy + fs * 0.55), sub_line, font_sub, sub_col, "lm")
+    # ── 经典：底部白边三段式（保持 v1.4 行为）─────────────────────
+    if preset == "classic":
+        if border_mode == "overlay":
+            canvas = im.copy()
+            draw = ImageDraw.Draw(canvas)
+            draw.rectangle((0, h - bh, w, h), fill=bg)
+            cy = h - bh // 2
+        elif border_mode == "none":
+            canvas = im.copy()
+            draw = ImageDraw.Draw(canvas)
+            cy = h - bh // 2
         else:
-            put_text((x, cy), param_line, font_main, text_col, "lm")
+            canvas = Image.new("RGB", (w, h + bh), bg)
+            canvas.paste(im, (0, 0))
+            draw = ImageDraw.Draw(canvas)
+            cy = h + bh // 2
 
-    # 右侧日期/地点
-    if right_line:
-        put_text((w - pad, cy), right_line, font_sub, sub_col, "rm")
+        def put_text(xy, txt, fnt, fill, anchor):
+            if border_mode == "none":
+                outline = (24, 24, 24) if sum(fill) > 384 else (245, 245, 245)
+                draw.text(xy, txt, font=fnt, fill=fill, anchor=anchor,
+                          stroke_width=2, stroke_fill=outline)
+            else:
+                draw.text(xy, txt, font=fnt, fill=fill, anchor=anchor)
+
+        x = pad
+        if sig:
+            canvas.paste(sig, (x, cy - sig.height // 2), sig)
+            x += sig.width + int(pad * 1.2)
+        if param_line:
+            if sub_line:
+                put_text((x, cy - fs * 0.72), param_line, font_main, text_col, "lm")
+                put_text((x, cy + fs * 0.55), sub_line, font_sub, sub_col, "lm")
+            else:
+                put_text((x, cy), param_line, font_main, text_col, "lm")
+        if right_line:
+            put_text((w - pad, cy), right_line, font_sub, sub_col, "rm")
+        return canvas, info
+
+    # ── 胶片边框：四周留白 + 齿孔，输出略大于原图 ─────────────────
+    fx = fy = 0
+    if preset == "film":
+        frame = max(28, int(w * 0.022))
+        canvas = Image.new("RGB", (w + frame * 2, h + frame * 2), bg)
+        canvas.paste(im, (frame, frame))
+        draw = ImageDraw.Draw(canvas)
+        draw.rectangle((frame - 1, frame - 1, frame + w, frame + h), outline=(215, 215, 215), width=1)
+        hole_w = max(4, frame // 5)
+        hole_h = max(8, frame // 3)
+        for yy in range(frame + hole_h, frame + h - hole_h, hole_h * 2):
+            draw.rectangle((frame // 2 - hole_w // 2, yy,
+                            frame // 2 + hole_w // 2, yy + hole_h), fill=(205, 205, 205))
+        fx, fy = frame, frame
+        pad = max(18, int(w * 0.015))
+    else:
+        canvas = im.copy()
+        draw = ImageDraw.Draw(canvas)
+
+    def put_text(xy, txt, fnt, fill, anchor):
+        """直接印字：2px 反色细描边，保证亮背景白字 / 暗背景黑字都清晰。"""
+        outline = (24, 24, 24) if sum(fill) > 384 else (245, 245, 245)
+        draw.text((xy[0] + fx, xy[1] + fy), txt, font=fnt, fill=fill,
+                  anchor=anchor, stroke_width=2, stroke_fill=outline)
+
+    W, H = w, h
+    is_right = position in ("br", "tr")
+    is_top = position in ("tr", "tl")
+    anchor = "rm" if is_right else "lm"
+    x = (W - pad) if is_right else pad
+    y = pad if is_top else (H - pad)
+
+    if preset == "film":
+        # 左下参数 + 右上帧号，印在画面内
+        put_text((pad, H - pad), param_line or right_line, font_main, text_col, "lm")
+        m = re.search(r"(\d{3,4})", Path(path).stem)
+        put_text((W - pad, pad), (m.group(1) + "A") if m else "36A", font_sub, sub_col, "rm")
+        return canvas, info
+
+    if preset == "single":
+        put_text((x, y), param_line or right_line, font_sub, text_col, anchor)
+        return canvas, info
+
+    if preset == "corner":
+        lines = [t for t in (param_line, "   ·   ".join([s for s in (sub_line, right_line) if s])) if t]
+        if lines:
+            y0 = y - fs * (0.6 if len(lines) > 1 else 0)
+            put_text((x, y0), lines[0], font_main, text_col, anchor)
+            if len(lines) > 1:
+                put_text((x, y + fs * 0.65), lines[1], font_sub, sub_col, anchor)
+        return canvas, info
+
+    if preset == "minimal":
+        line_w = int(W * 0.13)
+        lx0 = x - line_w if is_right else x
+        ly = y - fs * 1.5 if is_top else y - fs * 1.6
+        draw.line((lx0 + fx, ly + fy, lx0 + line_w + fx, ly + fy),
+                  fill=(24, 24, 24) if sum(text_col) > 384 else (245, 245, 245), width=2)
+        if sig:
+            thumb_h = max(16, int(fs * 0.95))
+            ratio = thumb_h / max(1, sig.height)
+            sig_small = sig.resize((max(1, int(sig.width * ratio)), thumb_h), Image.LANCZOS)
+            sx = int(x - sig_small.width) if is_right else x
+            sy = int(ly - sig_small.height - fs * 0.25)
+            canvas.paste(sig_small, (sx + fx, sy + fy), sig_small)
+        put_text((x, y), param_line or right_line, font_sub, text_col, anchor)
+        return canvas, info
+
+    if preset == "seal":
+        seal_sz = max(30, int(fs * 1.9))
+        seal_fill = (178, 46, 38)
+        seal_font = ImageFont.truetype(resolve_font("serif"), max(12, int(seal_sz * 0.38)))
+        sx = int(x - seal_sz) if is_right else x
+        sy = int(y - seal_sz // 2)
+        draw.rectangle((sx + fx, sy + fy, sx + seal_sz + fx, sy + seal_sz + fy), fill=seal_fill)
+        draw.text((sx + seal_sz * 0.5 + fx, sy + seal_sz * 0.28 + fy), "日",
+                  font=seal_font, fill=(255, 255, 255), anchor="mm")
+        draw.text((sx + seal_sz * 0.5 + fx, sy + seal_sz * 0.72 + fy), "常",
+                  font=seal_font, fill=(255, 255, 255), anchor="mm")
+        tx = (sx - fs * 0.4) if is_right else (sx + seal_sz + fs * 0.4)
+        text_anchor = "rm" if is_right else "lm"
+        if param_line:
+            put_text((tx, y - fs * 0.55), param_line, font_main, text_col, text_anchor)
+        if sub_line or right_line:
+            put_text((tx, y + fs * 0.6), "   ·   ".join([s for s in (sub_line, right_line) if s]),
+                     font_sub, sub_col, text_anchor)
+        return canvas, info
 
     return canvas, info
 

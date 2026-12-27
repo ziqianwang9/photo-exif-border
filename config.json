@@ -1,9 +1,8 @@
 {
-  "signature_png": "",
-  "filter_log": "",
+  "signature_png": "signature/备选_取景框.png",
   "fields": {
     "camera": true,
-    "lens": false,
+    "lens": true,
     "focal": true,
     "aperture": true,
     "shutter": true,
@@ -13,14 +12,16 @@
     "location": ""
   },
   "style": {
+    "preset": "corner",
+    "position": "br",
     "font_main": "medium",
     "font_sub": "sans",
     "border_ratio": 0.11,
+    "border_mode": "none",
     "bg_color": "#FFFFFF",
-    "text_color": "#1A1A1A",
-    "sub_color": "#888888",
+    "text_color": "#FFFFFF",
+    "sub_color": "#E8E8E8",
     "font_size_ratio": 0.018,
-    "suffix": "_wm",
-    "border_mode": "extend"
+    "suffix": "_wm"
   }
 }
