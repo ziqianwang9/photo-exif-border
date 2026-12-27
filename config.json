@@ -13,6 +13,7 @@
   },
   "style": {
     "preset": "corner",
+    "border_style": "none",
     "position": "br",
     "font_main": "medium",
     "font_sub": "sans",

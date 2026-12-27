@@ -1,6 +1,6 @@
 # 照片 EXIF 信息边框（Windows）
 
-> **v1.6**（2026-12-27）：新增**六种水印样式预设**与**位置选择**（右下 / 左下 / 右上 / 左上），设置窗口一键切换：经典白边三段式、右下角叠印、极简细线角标、胶片边框、竖排印章 + 参数、单行纯参数。除经典与胶片边框外，均不画白边、不压尺寸，可选黑字 / 白字并带 2px 反色细描边。保留 v1.5 的无白边直接印字与 v1.4 的**滤镜名**字段（自动读 `filter_log.csv` / `_滤镜日志.csv`，按文件名匹配，无记录自动隐藏）。免装 Python、右键即用、只处理你选中的照片、不上传网络。
+> **v1.7**（2026-12-27）：新增**七种边框样式**（纯色 / 四周细线 / 双细线 / 胶片齿孔 / 拍立得宽底边 / 四角取景框 / 无边框），与六种水印文字排布**自由组合**，颜色由「背景色」统一控制。保留 v1.6 的六种水印样式与位置选择、v1.5 的无白边黑/白字直接印字、v1.4 的**滤镜名**字段（自动读 `filter_log.csv` / `_滤镜日志.csv`，按文件名匹配，无记录自动隐藏）。免装 Python、右键即用、只处理你选中的照片、不上传网络。
 
 选中照片 → 右键 → **「照片加信息边框」**，按设置加底部白边，或直接把签名和拍摄信息印在照片上。原图不动，成片在原目录、文件名加 `_wm` 后缀。
 
@@ -41,7 +41,7 @@
     "shutter": true, "iso": true, "date": true, "filter": true, "location": "杭州 · 西湖"
   },
   "style": {
-    "preset": "classic", "position": "br",
+    "preset": "classic", "border_style": "solid", "position": "br",
     "font_main": "medium", "font_sub": "sans",
     "border_ratio": 0.11, "border_mode": "extend",
     "bg_color": "#FFFFFF",
@@ -66,7 +66,20 @@
 | `seal` | 竖排印章 + 参数 | 与原图一致 | 朱红「日常」方印 + 参数 |
 | `single` | 单行纯参数 | 与原图一致 | 只有一行参数，无签名无边框 |
 
-- `style.position`：直接印类的位置，`br`（右下，默认）/ `bl`（左下）/ `tr`（右上）/ `tl`（左上）；`film` 固定左下参数、右上帧号。
+- `style.border_style`：边框样式，与水印样式自由组合，颜色统一取 `bg_color`（默认白，可改黑或任意色）：
+
+| 值 | 边框 | 输出尺寸 |
+|---|---|---|
+| `solid` | 纯色边框（经典样式下为底部三段式白边） | 由 `border_mode` 决定 |
+| `thin` | 四周细线框 | 与原图一致 |
+| `double` | 双细线框 | 与原图一致 |
+| `film` | 胶片齿孔边框 | 四周略加宽 |
+| `polaroid` | 拍立得宽底边（签名+参数落在底边） | 底部加宽 |
+| `corner` | 四角取景框线 | 与原图一致 |
+| `none` | 无边框 | 与原图一致 |
+
+- 未写 `border_style` 时按 `preset` 自动兼容旧配置（`film` → `film` 边框，其余 → `solid`）。
+- `style.position`：直接印类的位置，`br`（右下，默认）/ `bl`（左下）/ `tr`（右上）/ `tl`（左上）；`preset=film` 且 `border_style=film` 时固定左下参数、右上帧号。
 - `style.font_main` / `font_sub`：可选 `sans`（黑体常规）/ `medium`（黑体中等）/ `bold`（黑体粗）/ `serif`（宋体）。
 - `border_ratio`：白边高度占图片宽度的比例；`font_size_ratio`：字号比例；`suffix`：输出后缀。
 - `border_mode`：仅 `classic` 生效。`extend` = 向下扩展画布，整图变高；`overlay` = 白边覆盖照片底部，**输出分辨率/比例与原图一致**。未写 `preset` 时按 `border_mode` 自动兼容旧配置（`none` → `corner`，其余 → `classic`）。

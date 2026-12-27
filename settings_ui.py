@@ -144,6 +144,15 @@ def open_settings(wm):
         ("加在底部下方 · 整图变高", "extend"),
         ("覆盖照片底部 · 分辨率不变", "overlay"),
     ]
+    BORDER_CHOICES = [
+        ("纯色边框（经典）", "solid"),
+        ("四周细线框", "thin"),
+        ("双细线框", "double"),
+        ("胶片齿孔边框", "film"),
+        ("拍立得宽底边", "polaroid"),
+        ("四角取景框", "corner"),
+        ("无边框", "none"),
+    ]
     def choice_label(choices, val, default=None):
         for lab, v in choices:
             if v == val:
@@ -153,7 +162,10 @@ def open_settings(wm):
         return next(v for l, v in choices if l == lab)
 
     preset_val = str(style.get("preset", "corner" if str(style.get("border_mode", "")).lower() == "none" else "classic"))
+    bs_default = "film" if preset_val == "film" else "solid"
+    bs_val = str(style.get("border_style", bs_default))
     preset_var = tk.StringVar(value=choice_label(PRESET_CHOICES, preset_val))
+    bs_var = tk.StringVar(value=choice_label(BORDER_CHOICES, bs_val))
     pos_var = tk.StringVar(value=choice_label(POS_CHOICES, style.get("position", "br")))
     bm_var = tk.StringVar(value=choice_label(BM_CHOICES, style.get("border_mode", "extend")))
 
@@ -162,7 +174,13 @@ def open_settings(wm):
     pr_combo = ttk.Combobox(pr_row, textvariable=preset_var, values=[x[0] for x in PRESET_CHOICES],
                             state="readonly", width=26)
     pr_combo.pack(side="left")
-    ttk.Label(pr_row, text="（除经典外均不砍画质、不压尺寸）", foreground="#888").pack(side="left", padx=6)
+
+    bs_row = ttk.Frame(st_frame); bs_row.pack(fill="x", padx=6, pady=2)
+    ttk.Label(bs_row, text="边框样式：").pack(side="left")
+    bs_combo = ttk.Combobox(bs_row, textvariable=bs_var, values=[x[0] for x in BORDER_CHOICES],
+                            state="readonly", width=26)
+    bs_combo.pack(side="left")
+    ttk.Label(bs_row, text="（颜色用上方「背景色」）", foreground="#888").pack(side="left", padx=6)
 
     bm_row = ttk.Frame(st_frame); bm_row.pack(fill="x", padx=6, pady=2)
     ttk.Label(bm_row, text="白边方式（仅经典）：").pack(side="left")
@@ -195,12 +213,15 @@ def open_settings(wm):
     ttk.Label(tc_row, text="（也可在上方手动改颜色）", foreground="#888").pack(side="left", padx=4)
 
     def update_style_controls():
-        is_classic = choice_value(PRESET_CHOICES, preset_var.get()) == "classic"
-        bm_combo.configure(state="readonly" if is_classic else "disabled")
-        st = "disabled" if is_classic else "normal"
-        pos_combo.configure(state="readonly" if is_classic else "disabled")
+        preset = choice_value(PRESET_CHOICES, preset_var.get())
+        bs = choice_value(BORDER_CHOICES, bs_var.get())
+        on_band = (preset == "classic" and bs == "solid") or bs == "polaroid"
+        bm_combo.configure(state="readonly" if (preset == "classic" and bs == "solid") else "disabled")
+        st = "disabled" if on_band else "normal"
+        pos_combo.configure(state="disabled" if (on_band or preset == "classic") else "readonly")
         rb_black.configure(state=st); rb_white.configure(state=st)
     pr_combo.bind("<<ComboboxSelected>>", lambda _e: update_style_controls())
+    bs_combo.bind("<<ComboboxSelected>>", lambda _e: update_style_controls())
     update_style_controls()
 
     r4 = ttk.Frame(st_frame); r4.pack(fill="x", padx=6, pady=4)
@@ -213,7 +234,8 @@ def open_settings(wm):
         fm = next(v for lab, v in FONT_CHOICES if lab == fm_var.get())
         fs = next(v for lab, v in FONT_CHOICES if lab == fs_var.get())
         preset = choice_value(PRESET_CHOICES, preset_var.get())
-        bm = choice_value(BM_CHOICES, bm_var.get()) if preset == "classic" else "none"
+        bs = choice_value(BORDER_CHOICES, bs_var.get())
+        bm = choice_value(BM_CHOICES, bm_var.get()) if (preset == "classic" and bs == "solid") else "none"
         return {
             "signature_png": sig_var.get().strip(),
             "fields": {
@@ -222,6 +244,7 @@ def open_settings(wm):
             },
             "style": {
                 "preset": preset,
+                "border_style": bs,
                 "position": choice_value(POS_CHOICES, pos_var.get()),
                 "font_main": fm, "font_sub": fs,
                 "border_ratio": round(float(br_var.get()), 4),
@@ -266,6 +289,7 @@ def open_settings(wm):
         br_var.set(0.11); br_lbl.config(text="11.0%")
         fr_var.set(0.018); fr_lbl.config(text="1.80%")
         preset_var.set(choice_label(PRESET_CHOICES, "classic"))
+        bs_var.set(choice_label(BORDER_CHOICES, "solid"))
         pos_var.set(choice_label(POS_CHOICES, "br"))
         bm_var.set(choice_label(BM_CHOICES, "extend"))
         tc_var.set("black")

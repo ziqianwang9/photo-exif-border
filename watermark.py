@@ -243,6 +243,7 @@ def load_signature(path, max_h):
 
 PRESETS = ("classic", "corner", "minimal", "film", "seal", "single")
 POSITIONS = ("br", "bl", "tr", "tl")
+BORDER_STYLES = ("solid", "thin", "double", "film", "polaroid", "corner", "none")
 
 
 def render_image(path, cfg):
@@ -283,6 +284,9 @@ def render_image(path, cfg):
     position = str(style.get("position", "br")).lower()
     if position not in POSITIONS:
         position = "br"
+    border_style = str(style.get("border_style", "")).lower()
+    if border_style not in BORDER_STYLES:
+        border_style = "film" if preset == "film" else "solid"
 
     fs = max(16, int(w * float(style.get("font_size_ratio", 0.018))))
     font_main = ImageFont.truetype(resolve_font(style.get("font_main", "sans")), fs)
@@ -316,8 +320,15 @@ def render_image(path, cfg):
 
     sig = load_signature(cfg.get("signature_png", ""), int(bh * 0.62))
 
-    # ── 经典：底部白边三段式（保持 v1.4 行为）─────────────────────
-    if preset == "classic":
+    # ── 画布与边框：border_style 独立控制，和 preset 自由组合 ────────
+    fx = fy = 0
+    on_band = False
+    cy = 0
+    frame = max(28, int(w * 0.02))
+    inner_pad = max(18, int(w * 0.015))
+
+    if preset == "classic" and border_style == "solid":
+        # 经典底部白边三段式（v1.4 行为原样保留）
         if border_mode == "overlay":
             canvas = im.copy()
             draw = ImageDraw.Draw(canvas)
@@ -332,53 +343,80 @@ def render_image(path, cfg):
             canvas.paste(im, (0, 0))
             draw = ImageDraw.Draw(canvas)
             cy = h + bh // 2
-
-        def put_text(xy, txt, fnt, fill, anchor):
-            if border_mode == "none":
-                outline = (24, 24, 24) if sum(fill) > 384 else (245, 245, 245)
-                draw.text(xy, txt, font=fnt, fill=fill, anchor=anchor,
-                          stroke_width=2, stroke_fill=outline)
-            else:
-                draw.text(xy, txt, font=fnt, fill=fill, anchor=anchor)
-
-        x = pad
-        if sig:
-            canvas.paste(sig, (x, cy - sig.height // 2), sig)
-            x += sig.width + int(pad * 1.2)
-        if param_line:
-            if sub_line:
-                put_text((x, cy - fs * 0.72), param_line, font_main, text_col, "lm")
-                put_text((x, cy + fs * 0.55), sub_line, font_sub, sub_col, "lm")
-            else:
-                put_text((x, cy), param_line, font_main, text_col, "lm")
-        if right_line:
-            put_text((w - pad, cy), right_line, font_sub, sub_col, "rm")
-        return canvas, info
-
-    # ── 胶片边框：四周留白 + 齿孔，输出略大于原图 ─────────────────
-    fx = fy = 0
-    if preset == "film":
-        frame = max(28, int(w * 0.022))
-        canvas = Image.new("RGB", (w + frame * 2, h + frame * 2), bg)
+        on_band = (border_mode != "none")
+        pad = int(bh * 0.14)
+    elif border_style == "polaroid":
+        band = max(90, int(w * 0.11))
+        canvas = Image.new("RGB", (w + frame * 2, h + frame * 2 + band), bg)
         canvas.paste(im, (frame, frame))
         draw = ImageDraw.Draw(canvas)
-        draw.rectangle((frame - 1, frame - 1, frame + w, frame + h), outline=(215, 215, 215), width=1)
-        hole_w = max(4, frame // 5)
-        hole_h = max(8, frame // 3)
-        for yy in range(frame + hole_h, frame + h - hole_h, hole_h * 2):
-            draw.rectangle((frame // 2 - hole_w // 2, yy,
-                            frame // 2 + hole_w // 2, yy + hole_h), fill=(205, 205, 205))
         fx, fy = frame, frame
-        pad = max(18, int(w * 0.015))
+        cy = h + band // 2
+        on_band = True
+        pad = inner_pad
     else:
         canvas = im.copy()
         draw = ImageDraw.Draw(canvas)
+        pad = int(bh * 0.14)
+        if border_style == "solid":
+            canvas = Image.new("RGB", (w + frame * 2, h + frame * 2), bg)
+            canvas.paste(im, (frame, frame))
+            draw = ImageDraw.Draw(canvas)
+            fx, fy = frame, frame
+            pad = inner_pad
+        elif border_style == "film":
+            canvas = Image.new("RGB", (w + frame * 2, h + frame * 2), bg)
+            canvas.paste(im, (frame, frame))
+            draw = ImageDraw.Draw(canvas)
+            draw.rectangle((frame - 1, frame - 1, frame + w, frame + h), outline=(215, 215, 215), width=1)
+            hole_w = max(4, frame // 5)
+            hole_h = max(8, frame // 3)
+            for yy in range(frame + hole_h, frame + h - hole_h, hole_h * 2):
+                draw.rectangle((frame // 2 - hole_w // 2, yy,
+                                frame // 2 + hole_w // 2, yy + hole_h), fill=(205, 205, 205))
+            fx, fy = frame, frame
+            pad = inner_pad
+        elif border_style in ("thin", "double"):
+            inset = max(8, int(w * 0.008))
+            draw.rectangle((inset, inset, w - inset, h - inset), outline=bg, width=2)
+            if border_style == "double":
+                d2 = inset + max(6, int(w * 0.004))
+                draw.rectangle((d2, d2, w - d2, h - d2), outline=bg, width=1)
+        elif border_style == "corner":
+            inset = max(8, int(w * 0.008))
+            ln = max(24, int(w * 0.035))
+            for cx0, cy0, dx, dy in ((inset, inset, 1, 1), (w - inset, inset, -1, 1),
+                                     (inset, h - inset, 1, -1), (w - inset, h - inset, -1, -1)):
+                draw.line((cx0, cy0, cx0 + dx * ln, cy0), fill=bg, width=2)
+                draw.line((cx0, cy0, cx0, cy0 + dy * ln), fill=bg, width=2)
 
     def put_text(xy, txt, fnt, fill, anchor):
-        """直接印字：2px 反色细描边，保证亮背景白字 / 暗背景黑字都清晰。"""
-        outline = (24, 24, 24) if sum(fill) > 384 else (245, 245, 245)
-        draw.text((xy[0] + fx, xy[1] + fy), txt, font=fnt, fill=fill,
-                  anchor=anchor, stroke_width=2, stroke_fill=outline)
+        if on_band:
+            draw.text((xy[0] + fx, xy[1] + fy), txt, font=fnt, fill=fill, anchor=anchor)
+        else:
+            outline = (24, 24, 24) if sum(fill) > 384 else (245, 245, 245)
+            draw.text((xy[0] + fx, xy[1] + fy), txt, font=fnt, fill=fill,
+                      anchor=anchor, stroke_width=2, stroke_fill=outline)
+
+    # 底边浅色时自动用深色字，避免白边配白字看不见
+    band_text = (26, 26, 26) if (on_band and sum(bg) > 384 and sum(text_col) > 384) else text_col
+    band_sub = (110, 110, 110) if (on_band and sum(bg) > 384 and sum(sub_col) > 384) else sub_col
+
+    # 三段式排布（经典白边 / 拍立得底边 / 直接印在画面底部）
+    if preset == "classic" or border_style == "polaroid":
+        x = pad
+        if sig:
+            canvas.paste(sig, (x + fx, cy - sig.height // 2 + fy), sig)
+            x += sig.width + int(pad * 1.2)
+        if param_line:
+            if sub_line:
+                put_text((x, cy - fs * 0.72), param_line, font_main, band_text, "lm")
+                put_text((x, cy + fs * 0.55), sub_line, font_sub, band_sub, "lm")
+            else:
+                put_text((x, cy), param_line, font_main, band_text, "lm")
+        if right_line:
+            put_text((w - pad, cy), right_line, font_sub, band_sub, "rm")
+        return canvas, info
 
     W, H = w, h
     is_right = position in ("br", "tr")
@@ -387,8 +425,7 @@ def render_image(path, cfg):
     x = (W - pad) if is_right else pad
     y = pad if is_top else (H - pad)
 
-    if preset == "film":
-        # 左下参数 + 右上帧号，印在画面内
+    if preset == "film" and border_style == "film":
         put_text((pad, H - pad), param_line or right_line, font_main, text_col, "lm")
         m = re.search(r"(\d{3,4})", Path(path).stem)
         put_text((W - pad, pad), (m.group(1) + "A") if m else "36A", font_sub, sub_col, "rm")
@@ -398,7 +435,7 @@ def render_image(path, cfg):
         put_text((x, y), param_line or right_line, font_sub, text_col, anchor)
         return canvas, info
 
-    if preset == "corner":
+    if preset in ("corner", "film"):
         lines = [t for t in (param_line, "   ·   ".join([s for s in (sub_line, right_line) if s])) if t]
         if lines:
             y0 = y - fs * (0.6 if len(lines) > 1 else 0)
