@@ -1,4 +1,4 @@
-{
+﻿{
   "signature_png": "signature/备选_取景框.png",
   "fields": {
     "camera": true,
@@ -23,6 +23,7 @@
     "text_color": "#FFFFFF",
     "sub_color": "#E8E8E8",
     "font_size_ratio": 0.018,
-    "suffix": "_wm"
+    "suffix": "_wm",
+    "export_quality": 100
   }
 }

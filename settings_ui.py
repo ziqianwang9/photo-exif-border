@@ -307,8 +307,18 @@ def open_settings(wm):
 
     def save():
         data = collect()
-        with open(wm.CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        # 保留 config.json 里其它字段（Configured / DestinationRoot / filter_log 等），
+        # 并写 UTF-8 BOM，兼容 PowerShell 5.1 读取中文。
+        try:
+            with open(wm.CONFIG_PATH, "r", encoding="utf-8-sig") as f:
+                old = json.load(f)
+            if not isinstance(old, dict):
+                old = {}
+        except Exception:
+            old = {}
+        old.update(data)
+        with open(wm.CONFIG_PATH, "w", encoding="utf-8-sig") as f:
+            json.dump(old, f, ensure_ascii=False, indent=2)
         messagebox.showinfo("已保存", "设置已保存到 config.json。\n以后右键照片就会按新设置出图。")
 
     ttk.Button(btns, text="保存设置", command=save).pack(side="right")

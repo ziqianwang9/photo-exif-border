@@ -358,6 +358,8 @@ def render_image(path, cfg):
         canvas = im.copy()
         draw = ImageDraw.Draw(canvas)
         pad = int(bh * 0.14)
+        # classic 排布配非纯色边框时，三段式文字仍落在画面底部安全区
+        cy = h - bh // 2
         if border_style == "solid":
             canvas = Image.new("RGB", (w + frame * 2, h + frame * 2), bg)
             canvas.paste(im, (frame, frame))
@@ -423,7 +425,8 @@ def render_image(path, cfg):
     is_top = position in ("tr", "tl")
     anchor = "rm" if is_right else "lm"
     x = (W - pad) if is_right else pad
-    y = pad if is_top else (H - pad)
+    # 留出足够的上下安全边距：双行 / 细线 / Logo 都不会压出画面边缘
+    y = (pad + fs * 2.4) if is_top else (H - pad - fs * 1.6)
 
     if preset == "film" and border_style == "film":
         put_text((pad, H - pad), param_line or right_line, font_main, text_col, "lm")
@@ -490,7 +493,14 @@ def process_image(path, cfg):
     suffix = style.get("suffix", "_wm")
     base, ext = os.path.splitext(path)
     out = base + suffix + (ext if ext.lower() in (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff") else ".jpg")
-    save_kwargs = {"quality": 95, "subsampling": 0}
+    # 固定最高质量 100 + 4:4:4：不替摄影佬砍画质，体积只比原图略大。
+    # 原图始终不动，成片是另存的 _wm 副本。
+    try:
+        q = int(style.get("export_quality", 100))
+    except (TypeError, ValueError):
+        q = 100
+    q = max(75, min(100, q))
+    save_kwargs = {"quality": q, "subsampling": 0}
     if info.get("_exif_bytes"):
         save_kwargs["exif"] = info["_exif_bytes"]
     if out.lower().endswith(".png"):
