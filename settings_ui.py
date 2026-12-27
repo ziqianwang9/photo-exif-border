@@ -131,9 +131,9 @@ def open_settings(wm):
 
     PRESET_CHOICES = [
         ("底部白边三段式（经典）", "classic"),
-        ("右下角叠印", "corner"),
+        ("双行叠印", "corner"),
         ("极简细线角标", "minimal"),
-        ("胶片边框", "film"),
+        ("胶片帧号", "film"),
         ("竖排印章 + 参数", "seal"),
         ("单行纯参数", "single"),
     ]
@@ -193,7 +193,7 @@ def open_settings(wm):
     pos_combo = ttk.Combobox(pos_row, textvariable=pos_var, values=[x[0] for x in POS_CHOICES],
                              state="readonly", width=12)
     pos_combo.pack(side="left")
-    ttk.Label(pos_row, text="（胶片边框固定左下参数 / 右上帧号）", foreground="#888").pack(side="left", padx=6)
+    ttk.Label(pos_row, text="（胶片齿孔边框固定左下参数 / 右上帧号）", foreground="#888").pack(side="left", padx=6)
 
     tc_row = ttk.Frame(st_frame); tc_row.pack(fill="x", padx=6, pady=2)
     ttk.Label(tc_row, text="直接印字 · 文字颜色：").pack(side="left")
